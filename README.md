@@ -109,6 +109,20 @@ Find and explore available properties with filters for price, location, and amen
 <br/>
 
 ![Save favorite properties](https://ik.imagekit.io/blogwanderword/add-favorite.gif?updatedAt=1742438924389)
+
+## Server Configuration
+
+The Express API (`server/`) reads its settings from `server/.env`. Copy `server/.env.example` to `server/.env` and fill in real values (never commit `.env`).
+
+Authentication uses Amazon Cognito. Every protected route verifies the caller's **ID token** (signature against the user pool's JWKS, issuer, expiry, `token_use` and app client id) using [`aws-jwt-verify`](https://github.com/awslabs/aws-jwt-verify), so the server needs:
+
+| Variable | Description |
+| --- | --- |
+| `COGNITO_USER_POOL_ID` | Cognito user pool id, e.g. `us-east-1_XXXXXXXXX` (same as the client's `NEXT_PUBLIC_AWS_COGNITO_USER_POOL_ID`) |
+| `COGNITO_CLIENT_ID` | Cognito app client id (same as the client's `NEXT_PUBLIC_AWS_COGNITO_USER_POOL_CLIENT_ID`) |
+
+Run the auth tests with `cd server && npm test`.
+
 ## Contact
 
 Feel free to contact!
