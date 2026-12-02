@@ -10,12 +10,19 @@ dotenv.config()
 
 const prisma = new PrismaClient()
 
+// On EC2, leave AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY unset so the SDK's
+// default credential chain picks up the instance profile (IAM role). Explicit
+// keys are only used when both are provided (e.g. local development).
 const s3Client = new S3Client({
-  region: process.env.AWS_REGION,
-  credentials: {
-    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
-    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
-  },
+  region: process.env.AWS_REGION || 'us-east-1',
+  ...(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
+    ? {
+        credentials: {
+          accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+        },
+      }
+    : {}),
 })
 
 export const getProperties = async (
