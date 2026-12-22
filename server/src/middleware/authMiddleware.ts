@@ -65,13 +65,6 @@ const getDefaultVerifier = (): TokenVerifier => {
   return defaultVerifier
 }
 
-/** Test-only: make authMiddleware() use a stub verifier instead of Cognito. */
-export const setDefaultVerifierForTesting = (
-  verifier: TokenVerifier | undefined
-): void => {
-  defaultVerifier = verifier
-}
-
 export const createAuthMiddleware = (
   allowedRoles: string[],
   getVerifier: () => TokenVerifier = getDefaultVerifier
@@ -126,5 +119,4 @@ export const createAuthMiddleware = (
 }
 
 export const authMiddleware = (allowedRoles: string[]): RequestHandler =>
-  // Wrap so the verifier is resolved per request (lets tests inject one).
-  createAuthMiddleware(allowedRoles, () => getDefaultVerifier())
+  createAuthMiddleware(allowedRoles)

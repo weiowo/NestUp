@@ -1,15 +1,14 @@
 import { Request, Response } from 'express'
-import { getPrisma } from '../lib/prisma'
-import { sendServerError } from '../lib/httpError'
-import { currentUser } from '../lib/currentUser'
+import { PrismaClient } from '@prisma/client'
 import { wktToGeoJSON } from '@terraformer/wkt'
+
+const prisma = new PrismaClient()
 
 export const getManager = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
     const { cognitoId } = req.params
     const manager = await prisma.manager.findUnique({
       where: { cognitoId },
@@ -20,8 +19,10 @@ export const getManager = async (
     } else {
       res.status(404).json({ message: 'Manager not found' })
     }
-  } catch (error) {
-    sendServerError(res, 'Error retrieving manager', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error retrieving manager: ${error.message}` })
   }
 }
 
@@ -30,10 +31,7 @@ export const createManager = async (
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
-    // The record is always created for the authenticated user.
-    const cognitoId = currentUser(req).id
-    const { name, email, phoneNumber } = req.body
+    const { cognitoId, name, email, phoneNumber } = req.body
     const manager = await prisma.manager.create({
       data: {
         cognitoId,
@@ -44,8 +42,10 @@ export const createManager = async (
     })
 
     res.status(201).json(manager)
-  } catch (error) {
-    sendServerError(res, 'Error creating manager', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error creating manager: ${error.message}` })
   }
 }
 
@@ -54,7 +54,6 @@ export const updateManager = async (
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
     const { cognitoId } = req.params
     const { name, email, phoneNumber } = req.body
 
@@ -68,8 +67,10 @@ export const updateManager = async (
     })
 
     res.json(updateManager)
-  } catch (error) {
-    sendServerError(res, 'Error updating manager', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error updating manager: ${error.message}` })
   }
 }
 
@@ -78,7 +79,6 @@ export const getManagerProperties = async (
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
     const { cognitoId } = req.params
     const properties = await prisma.property.findMany({
       where: { managerCognitoId: cognitoId },
@@ -110,7 +110,9 @@ export const getManagerProperties = async (
     )
 
     res.json(propertiesWithFormattedLocation)
-  } catch (err) {
-    sendServerError(res, 'Error retrieving manager properties', err)
+  } catch (err: any) {
+    res
+      .status(500)
+      .json({ message: `Error retrieving manager properties: ${err.message}` })
   }
 }

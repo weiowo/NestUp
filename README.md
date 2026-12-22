@@ -120,11 +120,8 @@ Authentication uses Amazon Cognito. Every protected route verifies the caller's 
 | --- | --- |
 | `COGNITO_USER_POOL_ID` | Cognito user pool id, e.g. `us-east-1_XXXXXXXXX` (same as the client's `NEXT_PUBLIC_AWS_COGNITO_USER_POOL_ID`) |
 | `COGNITO_CLIENT_ID` | Cognito app client id (same as the client's `NEXT_PUBLIC_AWS_COGNITO_USER_POOL_CLIENT_ID`) |
-| `CORS_ORIGINS` | Comma-separated browser origins allowed to call the API, e.g. `https://main.xxxx.amplifyapp.com`. Defaults to `http://localhost:3000` when unset. |
 
-Routes that take a `:cognitoId` only accept the caller's own id, and identities (tenant/manager ids, property owner) always come from the verified token, never from the request body.
-
-Run the auth and authorization tests with `cd server && npm test`.
+Run the auth tests with `cd server && npm test`.
 
 ## Contact
 

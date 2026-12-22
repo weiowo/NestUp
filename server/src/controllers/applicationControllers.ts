@@ -1,24 +1,28 @@
 import { Request, Response } from 'express'
-import { ApplicationStatus } from '@prisma/client'
-import { getPrisma } from '../lib/prisma'
-import { sendServerError } from '../lib/httpError'
-import { currentUser, parseId } from '../lib/currentUser'
+import { PrismaClient } from '@prisma/client'
 
-const STATUSES = Object.values(ApplicationStatus) as string[]
+const prisma = new PrismaClient()
 
 export const listApplications = async (
   req: Request,
   res: Response
 ): Promise<void> => {
   try {
-    // Scope strictly to the caller. The userId/userType query params the client
-    // sends are ignored: trusting them let anyone list everyone's applications.
-    const prisma = getPrisma()
-    const user = currentUser(req)
-    const whereClause =
-      user.role === 'manager'
-        ? { property: { managerCognitoId: user.id } }
-        : { tenantCognitoId: user.id }
+    const { userId, userType } = req.query
+
+    let whereClause = {}
+
+    if (userId && userType) {
+      if (userType === 'tenant') {
+        whereClause = { tenantCognitoId: String(userId) }
+      } else if (userType === 'manager') {
+        whereClause = {
+          property: {
+            managerCognitoId: String(userId),
+          },
+        }
+      }
+    }
 
     const applications = await prisma.application.findMany({
       where: whereClause,
@@ -72,8 +76,10 @@ export const listApplications = async (
     )
 
     res.json(formattedApplications)
-  } catch (error) {
-    sendServerError(res, 'Error retrieving applications', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error retrieving applications: ${error.message}` })
   }
 }
 
@@ -82,22 +88,16 @@ export const createApplication = async (
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
-    // The applicant is always the authenticated tenant, and every new
-    // application starts as Pending (a tenant must not self-approve).
-    const tenantCognitoId = currentUser(req).id
-    const status = ApplicationStatus.Pending
-    const { applicationDate, name, email, phoneNumber, message } = req.body
-    const propertyId = parseId(req.body.propertyId)
-    if (propertyId === null) {
-      res.status(400).json({ message: 'Invalid property id' })
-      return
-    }
-    const appliedAt = applicationDate ? new Date(applicationDate) : new Date()
-    if (isNaN(appliedAt.getTime())) {
-      res.status(400).json({ message: 'Invalid application date' })
-      return
-    }
+    const {
+      applicationDate,
+      status,
+      propertyId,
+      tenantCognitoId,
+      name,
+      email,
+      phoneNumber,
+      message,
+    } = req.body
 
     const property = await prisma.property.findUnique({
       where: { id: propertyId },
@@ -131,7 +131,7 @@ export const createApplication = async (
       // Then create application with lease connection
       const application = await prisma.application.create({
         data: {
-          applicationDate: appliedAt,
+          applicationDate: new Date(applicationDate),
           status,
           name,
           email,
@@ -158,8 +158,10 @@ export const createApplication = async (
     })
 
     res.status(201).json(newApplication)
-  } catch (error) {
-    sendServerError(res, 'Error creating application', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error creating application: ${error.message}` })
   }
 }
 
@@ -168,29 +170,19 @@ export const updateApplicationStatus = async (
   res: Response
 ): Promise<void> => {
   try {
-    const prisma = getPrisma()
-    const user = currentUser(req)
-    const id = parseId(req.params.id)
+    const { id } = req.params
     const { status } = req.body
-    if (id === null) {
-      res.status(400).json({ message: 'Invalid application id' })
-      return
-    }
-    if (typeof status !== 'string' || !STATUSES.includes(status)) {
-      res.status(400).json({ message: 'Invalid status' })
-      return
-    }
+    console.log('status:', status)
 
     const application = await prisma.application.findUnique({
-      where: { id },
+      where: { id: Number(id) },
       include: {
         property: true,
         tenant: true,
       },
     })
 
-    // Only the manager who owns the property may decide on its applications.
-    if (!application || application.property.managerCognitoId !== user.id) {
+    if (!application) {
       res.status(404).json({ message: 'Application not found.' })
       return
     }
@@ -221,8 +213,8 @@ export const updateApplicationStatus = async (
 
       // Update the application with the new lease ID
       await prisma.application.update({
-        where: { id },
-        data: { status: status as ApplicationStatus, leaseId: newLease.id },
+        where: { id: Number(id) },
+        data: { status, leaseId: newLease.id },
         include: {
           property: true,
           tenant: true,
@@ -232,14 +224,14 @@ export const updateApplicationStatus = async (
     } else {
       // Update the application status (for both "Denied" and other statuses)
       await prisma.application.update({
-        where: { id },
-        data: { status: status as ApplicationStatus },
+        where: { id: Number(id) },
+        data: { status },
       })
     }
 
     // Respond with the updated application details
     const updatedApplication = await prisma.application.findUnique({
-      where: { id },
+      where: { id: Number(id) },
       include: {
         property: true,
         tenant: true,
@@ -248,7 +240,9 @@ export const updateApplicationStatus = async (
     })
 
     res.json(updatedApplication)
-  } catch (error) {
-    sendServerError(res, 'Error updating application status', error)
+  } catch (error: any) {
+    res
+      .status(500)
+      .json({ message: `Error updating application status: ${error.message}` })
   }
 }
