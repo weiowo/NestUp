@@ -1,14 +1,16 @@
 import { Request, Response } from 'express'
-import { PrismaClient, Prisma } from '@prisma/client'
+import { Prisma, PropertyType } from '@prisma/client'
 import { wktToGeoJSON } from '@terraformer/wkt'
 import { S3Client } from '@aws-sdk/client-s3'
 import { Location } from '@prisma/client'
 import { Upload } from '@aws-sdk/lib-storage'
 import axios from 'axios'
 import dotenv from 'dotenv'
+import { getPrisma } from '../lib/prisma'
+import { sendServerError } from '../lib/httpError'
+import { currentUser } from '../lib/currentUser'
+import { buildPhotoKey } from '../middleware/upload'
 dotenv.config()
-
-const prisma = new PrismaClient()
 
 // On EC2, leave AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY unset so the SDK's
 // default credential chain picks up the instance profile (IAM role). Explicit
@@ -30,6 +32,7 @@ export const getProperties = async (
   res: Response
 ): Promise<void> => {
   try {
+    const prisma = getPrisma()
     const {
       favoriteIds,
       priceMin,
@@ -152,10 +155,8 @@ export const getProperties = async (
     const properties = await prisma.$queryRaw(completeQuery)
 
     res.json(properties)
-  } catch (error: any) {
-    res
-      .status(500)
-      .json({ message: `Error retrieving properties: ${error.message}` })
+  } catch (error) {
+    sendServerError(res, 'Error retrieving properties', error)
   }
 }
 
@@ -164,6 +165,7 @@ export const getProperty = async (
   res: Response
 ): Promise<void> => {
   try {
+    const prisma = getPrisma()
     const { id } = req.params
     const property = await prisma.property.findUnique({
       where: { id: Number(id) },
@@ -198,11 +200,11 @@ export const getProperty = async (
         managerName: managerInfo?.name,
       }
       res.json(propertyWithCoordinates)
+    } else {
+      res.status(404).json({ message: 'Property not found' })
     }
-  } catch (err: any) {
-    res
-      .status(500)
-      .json({ message: `Error retrieving property: ${err.message}` })
+  } catch (err) {
+    sendServerError(res, 'Error retrieving property', err)
   }
 }
 
@@ -211,21 +213,22 @@ export const createProperty = async (
   res: Response
 ): Promise<void> => {
   try {
-    const files = req.files as Express.Multer.File[]
-    const {
-      address,
-      city,
-      state,
-      country,
-      postalCode,
-      managerCognitoId,
-      ...propertyData
-    } = req.body
+    const prisma = getPrisma()
+    const files = (req.files as Express.Multer.File[] | undefined) ?? []
+    // The owner is always the authenticated manager, never a body field.
+    const managerCognitoId = currentUser(req).id
+    const body = req.body ?? {}
+    const { address, city, state, country, postalCode } = body
+    const fields = parsePropertyFields(body)
+    if ('error' in fields) {
+      res.status(400).json({ message: fields.error })
+      return
+    }
     const photoUrls = await Promise.all(
       files.map(async (file) => {
         const uploadParams = {
           Bucket: process.env.S3_BUCKET_NAME!,
-          Key: `properties/${Date.now()}-${file.originalname}`,
+          Key: buildPhotoKey(file.mimetype),
           Body: file.buffer,
           ContentType: file.mimetype,
         }
@@ -237,7 +240,7 @@ export const createProperty = async (
 
         return uploadResult.Location
       })
-    )
+    ).then((urls) => urls.filter((u): u is string => typeof u === 'string'))
     const geocodingUrl = `https://nominatim.openstreetmap.org/search?${new URLSearchParams(
       {
         street: address,
@@ -271,26 +274,10 @@ export const createProperty = async (
     // create property
     const newProperty = await prisma.property.create({
       data: {
-        ...propertyData,
+        ...fields.data,
         photoUrls,
         locationId: location.id,
         managerCognitoId,
-        amenities:
-          typeof propertyData.amenities === 'string'
-            ? propertyData.amenities.split(',')
-            : [],
-        highlights:
-          typeof propertyData.highlights === 'string'
-            ? propertyData.highlights.split(',')
-            : [],
-        isPetsAllowed: propertyData.isPetsAllowed === 'true',
-        isParkingIncluded: propertyData.isParkingIncluded === 'true',
-        pricePerMonth: parseFloat(propertyData.pricePerMonth),
-        securityDeposit: parseFloat(propertyData.securityDeposit),
-        applicationFee: parseFloat(propertyData.applicationFee),
-        beds: parseInt(propertyData.beds),
-        baths: parseFloat(propertyData.baths),
-        squareFeet: parseInt(propertyData.squareFeet),
       },
       include: {
         location: true,
@@ -299,7 +286,83 @@ export const createProperty = async (
     })
 
     res.status(201).json(newProperty)
-  } catch (err: any) {
-    res.status(500).json({ message: `Error creating property: ${err.message}` })
+  } catch (err) {
+    sendServerError(res, 'Error creating property', err)
+  }
+}
+
+const PROPERTY_TYPES = Object.values(PropertyType) as string[]
+
+const splitList = (v: unknown): string[] =>
+  typeof v === 'string'
+    ? v
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean)
+    : Array.isArray(v)
+      ? v.map(String)
+      : []
+
+const toNumber = (v: unknown, integer = false): number | null => {
+  const n = integer ? parseInt(String(v), 10) : parseFloat(String(v))
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+/**
+ * Whitelists the property fields a manager may set. Anything else in the body
+ * (id, managerCognitoId, averageRating, numberOfReviews, postedDate,
+ * photoUrls, locationId, ...) is ignored, preventing mass assignment.
+ */
+export const parsePropertyFields = (
+  body: Record<string, unknown>
+):
+  | {
+      data: Omit<
+        Prisma.PropertyUncheckedCreateInput,
+        'photoUrls' | 'locationId' | 'managerCognitoId'
+      >
+    }
+  | { error: string } => {
+  const { name, description, propertyType } = body
+  if (typeof name !== 'string' || !name.trim())
+    return { error: 'name is required' }
+  if (typeof description !== 'string')
+    return { error: 'description is required' }
+  if (
+    typeof propertyType !== 'string' ||
+    !PROPERTY_TYPES.includes(propertyType)
+  )
+    return { error: 'invalid propertyType' }
+
+  const numbers = {
+    pricePerMonth: toNumber(body.pricePerMonth),
+    securityDeposit: toNumber(body.securityDeposit),
+    applicationFee: toNumber(body.applicationFee),
+    beds: toNumber(body.beds, true),
+    baths: toNumber(body.baths),
+    squareFeet: toNumber(body.squareFeet, true),
+  }
+  for (const [key, value] of Object.entries(numbers)) {
+    if (value === null) return { error: `invalid ${key}` }
+  }
+
+  return {
+    data: {
+      name: name.trim(),
+      description,
+      propertyType: propertyType as PropertyType,
+      amenities: splitList(body.amenities),
+      highlights: splitList(body.highlights),
+      isPetsAllowed:
+        body.isPetsAllowed === 'true' || body.isPetsAllowed === true,
+      isParkingIncluded:
+        body.isParkingIncluded === 'true' || body.isParkingIncluded === true,
+      pricePerMonth: numbers.pricePerMonth!,
+      securityDeposit: numbers.securityDeposit!,
+      applicationFee: numbers.applicationFee!,
+      beds: numbers.beds!,
+      baths: numbers.baths!,
+      squareFeet: numbers.squareFeet!,
+    },
   }
 }
