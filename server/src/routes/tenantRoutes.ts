@@ -7,18 +7,14 @@ import {
   addFavoriteProperty,
   removeFavoriteProperty,
 } from '../controllers/tenantControllers'
-import { requireSelf } from '../middleware/ownership'
 
-// Mounted behind authMiddleware(['tenant']) in app.ts. Every :cognitoId route
-// is restricted to the caller's own id.
 const router = express.Router()
-const self = requireSelf('cognitoId')
 
-router.get('/:cognitoId', self, getTenant)
-router.put('/:cognitoId', self, updateTenant)
+router.get('/:cognitoId', getTenant)
+router.put('/:cognitoId', updateTenant)
 router.post('/', createTenant)
-router.get('/:cognitoId/current-residences', self, getCurrentResidences)
-router.post('/:cognitoId/favorites/:propertyId', self, addFavoriteProperty)
-router.delete('/:cognitoId/favorites/:propertyId', self, removeFavoriteProperty)
+router.get('/:cognitoId/current-residences', getCurrentResidences)
+router.post('/:cognitoId/favorites/:propertyId', addFavoriteProperty)
+router.delete('/:cognitoId/favorites/:propertyId', removeFavoriteProperty)
 
 export default router

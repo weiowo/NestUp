@@ -4,20 +4,22 @@ import {
   getProperty,
   createProperty,
 } from '../controllers/propertyControllers'
+import multer from 'multer'
 import { authMiddleware } from '../middleware/authMiddleware'
-import { getPropertyLeases } from '../controllers/leaseControllers'
-import { photoUpload, MAX_PHOTOS } from '../middleware/upload'
+import { getLeases } from '../controllers/leaseControllers'
+
+const storage = multer.memoryStorage()
+const upload = multer({ storage: storage })
 
 const router = express.Router()
 
 router.get('/', getProperties)
 router.get('/:id', getProperty)
-// Leases include tenant contact details: only the property's manager may list them.
-router.get('/:id/leases', authMiddleware(['manager']), getPropertyLeases)
+router.get('/:id/leases', getLeases)
 router.post(
   '/',
   authMiddleware(['manager']),
-  photoUpload.array('photos', MAX_PHOTOS),
+  upload.array('photos'),
   createProperty
 )
 

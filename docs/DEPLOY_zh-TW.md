@@ -203,7 +203,6 @@ AWS_REGION=us-east-1
 S3_BUCKET_NAME=<bucket 名稱>
 COGNITO_USER_POOL_ID=us-east-1_xxxxxxxxx
 COGNITO_CLIENT_ID=<app client id>
-CORS_ORIGINS=https://<你的 Amplify 網域>
 ```
 
 > **不要**填 `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`，讓程式用 IAM Role。
@@ -252,7 +251,7 @@ API Gateway → **Create API** → **HTTP API** → **Build**
 
 ### CORS
 
-後端 Express 只允許 `server/.env` 裡 `CORS_ORIGINS` 列出的來源（逗號分隔，例：`https://main.xxxx.amplifyapp.com`；沒設定時只允許 `http://localhost:3000`），並自動回應 preflight `OPTIONS`。**正式環境一定要設 `CORS_ORIGINS`，否則前端會出現 CORS 錯誤。****建議 API Gateway 的 CORS 先保持空白（不設定）**，讓請求直接透傳給後端處理。
+後端 Express 已使用 `cors()`，會自動回應 CORS header（包含 preflight `OPTIONS`）。**建議 API Gateway 的 CORS 先保持空白（不設定）**，讓請求直接透傳給後端處理。
 
 若想在 API Gateway 統一設定（選用）：API → **CORS** → Configure：
 
